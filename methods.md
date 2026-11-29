@@ -29,7 +29,7 @@ stages.
 |---|---|---|
 | A. Task and protocol | Define the simulated insertion task, outcomes, stopping rules, and data contract; uses the Phase 0 simulation foundation. | Defined for simulation. |
 | B. Benchmark and classical baselines | Build and test the task, sensing and controllers; draws on Phases 1–5 and 7. | Simulation benchmark prototype implemented. |
-| C. pi0.5 and demonstrations | Connect images and robot state to pi0.5, collect scripted demonstrations, and prepare a nominal imitation policy. | Integration and dataset prepared; checkpoint saving and trained-policy evaluation remain unconfirmed. |
+| C. pi0.5 and demonstrations | Connect images and robot state to pi0.5, collect scripted demonstrations, and prepare a nominal imitation policy. | Integration and dataset prepared; a smoke checkpoint was saved, but restore, inference and trained-policy evaluation remain unverified. |
 | D. Residual policy | Add bounded corrections and compare force-observation and reward factors. | Planned; not yet implemented. |
 | E. Evaluation | Compare variants with nominal-only and classical baselines on defined simulation conditions. | Baseline evaluation exists; residual-policy comparison is planned. |
 | F. Analysis and reporting | Analyze success, contact, failures and the two experimental factors. | Protocol planned; final comparative analysis not yet performed. |
@@ -88,9 +88,11 @@ does not establish that the camera-based policy can reproduce it.
 
 An original-checkpoint validation run produced 0 successes in five trials.
 One 100-step GPU training attempt reached checkpoint saving at step 50 but
-was killed for exceeding system memory. A higher-memory retry was running
-at the last check; a completed, loadable trained checkpoint is not yet
-confirmed. The smoke test is for pipeline validation, not convergence.
+was killed for exceeding system memory. A subsequent two-GPU Alpine job
+(35998562) completed successfully and its log reports that checkpoint step 99
+was finalized. The checkpoint's parameter metadata and normalization file
+exist, but restore and inference have not yet been verified. This smoke test
+is for pipeline validation, not convergence or insertion performance.
 
 **Connection to the question:** a verified nominal policy is needed before
 the effect of a residual correction can be assessed. Training pi0.5 itself

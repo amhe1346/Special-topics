@@ -722,6 +722,40 @@ reader, loaded as a 16-step action sequence, and passed through OpenPI's
 state/action padding. This verifies data-loader compatibility, not training
 convergence or policy performance.
 
+#### Action-scaling audit
+
+The raw DROID joint-velocity label is **not** radians per second: the DROID
+Franka adapter maps it to a joint-position increment by multiplying by
+0.2 rad per command. The simulator records joints 1–7 in order, and the
+exporter checks the signed increment against the commanded target for each
+joint. The gripper observation is closed fraction, while the gripper action
+is a position target: 0 is open and 1 is closed. This checks the simulator
+contract against the DROID software convention, not physical robot calibration.
+
+An audit of all 30 recorded episodes compared the source and converted
+Parquet action, joint-position and gripper-position values exactly; the largest
+source target-reconstruction error was 1.18e-7 rad. All recorded gripper
+actions were 1, and the largest absolute raw joint action was 0.01122.
+The regression tests in `tests/test_export_oracle_to_lerobot.py` exercise
+incorrect units, sign and joint order, and compare the datasets when PyArrow
+and both datasets are available.
+
+OpenPI applies a **separate** quantile normalization after DROID repacking,
+using the pretrained checkpoint's statistics, not an additional 0.2 factor.
+Using the published
+[pi05_droid statistics](https://storage.googleapis.com/openpi-assets/checkpoints/pi05_droid/assets/droid/norm_stats.json)
+(SHA-256 `403b3a22f897e9ae5dd617966a3c8f7d1835ac79dfd5a8993179514be26a3b8b`)
+and the pinned OpenPI quantile formula, all 2,466 raw joint actions and
+states were within the corresponding 1st–99th percentile bounds. The
+gripper action was 1.0 in every sample, just above the checkpoint's 0.9998
+99th percentile; its normalized value is approximately 1.0004, because
+the transform does not clip. Across all splits, the maximum absolute
+normalized joint action was approximately 0.0789. These are distribution
+observations, not evidence that the policy learned or that its predictions
+will be accurate. This arithmetic audit did not execute the pinned OpenPI
+loader or verify the statistics saved in checkpoint 99 on Alpine; compare
+that checkpoint's asset hash before interpreting its results.
+
 ### Fine-tuning preflight and Alpine smoke test
 
 `run_oracle_finetune.py` uses the pinned `pi05_droid_finetune` recipe with
@@ -769,13 +803,13 @@ single-node smoke-test request could use:
 #SBATCH --time=02:00:00
 ```
 
-These are starting estimates, not measured requirements or a submitted job.
+These are starting estimates for a single-GPU job, not measured requirements.
 The `--terms-reviewed` flag records the operator's acknowledgement; it does not establish
 which terms apply or accept them on anyone's behalf. The 100-step run is
 only a pipeline smoke test: OpenPI's unchanged learning-rate schedule has a
 1,000-step warmup, so it is not a meaningful convergence experiment.
-Serving a fine-tuned checkpoint is implemented but cannot be verified against
-an actual trained checkpoint until one exists. Select experiments on
+Serving a fine-tuned checkpoint is implemented but restore and inference
+using the saved checkpoint remain unverified. Select experiments on
 validation seeds and reserve test seeds for final evaluation. The older
 single-seed rollout does not reproduce the teacher collection's fixture tilt
 and must not be presented as a matched evaluation. Synchronous simulation
@@ -863,9 +897,18 @@ The OpenPI downloader changes cache-internal permissions to be broadly
 accessible, so **the parent private directory is essential**; do not put the
 cache directly in a shared directory. CURC recommends scratch for compute
 jobs and may purge scratch data; use an appropriately private scratch directory
-if available and back up needed checkpoints. The Slurm template and setup
-have not been run on Alpine; resource availability, installation and account
-access remain unverified.
+if available and back up needed checkpoints. The example single-GPU template
+is not a record of the successful two-GPU job described below.
+
+Alpine job 35998562 completed successfully in 20 minutes 40 seconds with
+150 GiB requested host memory and approximately 105 GiB peak batch RSS.
+Its log reports 100 training steps and finalization of step 99 at
+`checkpoints/peg_oracle_pi05_droid/oracle-smoke-2gpu-20261119-135446/99`
+under the private work directory. The step contains parameter metadata and
+`assets/droid/norm_stats.json`; the full checkpoint including training state
+occupies about 42 GB. These checks and the completed save do not prove the
+checkpoint can be restored or used for inference. Back it up appropriately
+and test loading before evaluating it.
 
 ### Matched policy evaluation
 
@@ -902,7 +945,7 @@ real-time demonstration. The cold, non-actuating warmup took 19.8 s. The
 complete report is `results/stage_c_pi05_validation_baseline/report.json`;
 the held-out test split was not used.
 
-For a future fine-tuned checkpoint produced by `run_oracle_finetune.py`,
+For a fine-tuned checkpoint produced by `run_oracle_finetune.py`,
 start the server with the checkpoint **step directory** (containing `params`
 and `assets/droid/norm_stats.json`):
 
@@ -917,10 +960,82 @@ The fine-tuning recipe predicts 16 actions; the server validates that shape
 and exposes the first 15 to the existing simulation adapter. The first eight
 are used per query, as for the original checkpoint. The server reports its
 configured checkpoint and OpenPI revision, but metadata alone does not verify
-the checkpoint contents. The adapter has been tested with mock outputs; a
-fine-tuned checkpoint has not yet been trained or tested. Compare validation
+the checkpoint contents. The adapter has been tested with mock outputs; the
+saved fine-tuned checkpoint has not yet been tested for restore or inference.
+Compare validation
 results only under matching settings; use `--split test` only for final
 held-out evaluation.
+
+#### Comparing re-query horizons
+
+Once checkpoint loading and non-actuating inference are verified, compare the
+same checkpoint with one and eight actions per query. Start its local server
+once, then use separate new output directories:
+
+```sh
+MUJOCO_GL=egl .openpi/client-venv/bin/python evaluate_pi05.py \
+  --split validation --repeats 3 --open-loop-horizon 1 \
+  --output results/REPLACE_WITH_HORIZON_1_OUTPUT
+MUJOCO_GL=egl .openpi/client-venv/bin/python evaluate_pi05.py \
+  --split validation --repeats 3 --open-loop-horizon 8 \
+  --output results/REPLACE_WITH_HORIZON_8_OUTPUT
+```
+
+The option accepts 1–15 and defaults to 8. Check the reports use the same
+checkpoint, manifest hash, fixture poses, prompt, provenance and rollout
+settings other than `open_loop_horizon`. Compare per-seed outcomes, peak
+forces, inference-call counts and timing as well as successes. The policy's
+random draws are not paired or reset, so differences are exploratory.
+At 15 Hz the inference budgets are approximately 67 ms and 533 ms,
+respectively; the simulator pauses for inference, so neither result establishes
+real-time operation. The one-action setting matches the teacher's re-query
+frequency, not its privileged inputs or controller.
+
+To capture diagnostics in either evaluation, add `--record-trajectories`.
+Each trial then writes a compressed `trajectory-repeat-...-seed-....npz`,
+referenced from its report entry. It records the initial settled state and
+every valid physics step, including simulation time, peg tip, hole entrance
+and hand world positions, task geometry, peg/environment force, finger-contact
+status and consecutive no-contact time. Peg displacement relative to the
+initial hand-frame offset allows inspection of the evaluator's 20 mm
+displacement and 0.1 s no-finger-contact drop criteria. Either or both can
+trigger a drop; finger contact means contact with at least one finger, not
+proof of a secure grasp. The last valid state is retained for invalid-state
+termination; an initial release still has the settled state. Each row also
+stores `integration_state`, the full MuJoCo `mjSTATE_INTEGRATION` vector,
+including the randomized fixture pose, for restoring the scene. The report
+records the state specification and simulator provenance. Original images are
+not stored. Recording adds CPU, memory and storage overhead; these simulator
+signals support diagnosis, not proof of a physical cause. Use the same
+recording setting for compared runs.
+
+#### Replay a recorded policy trial
+
+Install the optional video encoder in the **evaluation** environment (not the
+OpenPI training environment), alongside the simulator requirements:
+
+```sh
+python -m pip install -r requirements-video.txt
+python replay_pi05_video.py --report results/MY_RECORDED_RUN/report.json \
+  --seed 100 --repeat 0 --output results/seed-100.mp4
+```
+
+Run from the `mujoco_force_control` project directory, replacing the report
+path, seed and repeat with a trial from your completed recorded evaluation.
+The output directory must already exist and the MP4 must not already exist.
+On Alpine use the evaluation environment inside Apptainer as described in
+`ALPINE_EVALUATION_ENV.md`; the new replay files must first be transferred.
+A working MuJoCo rendering backend is required (for headless EGL, set
+`MUJOCO_GL=egl` before starting Python). Rendering on Alpine is not yet verified.
+
+The video shows exterior and wrist views at 15 fps, labeled with simulation time
+and the recorded outcome. It restores saved states without running the policy;
+it includes the last valid state, even when only the initial state was saved.
+For invalid-state termination that frame precedes the invalid state. The tool
+rejects differing MuJoCo versions or scene/assets, but provenance does not
+capture all dependencies or graphics settings, so pixel-identical rendering
+is not guaranteed. Reports made without `--record-trajectories`, including the
+original baseline, cannot be replayed this way.
 
 #### Evaluation plan after the smoke test
 
@@ -948,6 +1063,11 @@ held-out evaluation.
    MUJOCO_GL=egl .openpi/client-venv/bin/python evaluate_pi05.py \
      --split validation --repeats 3 --output results/REPLACE_WITH_NEW_OUTPUT
    ```
+
+   For Alpine, `alpine_matched_validation.slurm` prepares both runs in one
+   allocation using the separate container environments and records
+   trajectories. See `ALPINE_EVALUATION_ENV.md` for staging and submission;
+   wait for the checkpoint inference smoke test to pass first.
 
 4. **Compare the reports.** Confirm both reports are complete and agree on
    manifest hash, fixture poses, prompt, rollout settings and simulator
