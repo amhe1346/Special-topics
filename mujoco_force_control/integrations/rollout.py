@@ -65,12 +65,16 @@ class RolloutConfig:
     frequency_hz: float = 15.0
     open_loop_horizon: int = 8
     no_contact: bool = True
+    # "clip" limits each joint separately; "scale" shrinks the whole action to keep its direction.
+    speed_limit_mode: str = "clip"
 
     def __post_init__(self) -> None:
         for name in ("timeout_s", "max_joint_speed_rad_s", "max_inference_s", "frequency_hz"):
             value = getattr(self, name)
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
+        if self.speed_limit_mode not in ("clip", "scale"):
+            raise ValueError("speed_limit_mode must be 'clip' or 'scale'")
         if (not isinstance(self.open_loop_horizon, int)
                 or not 1 <= self.open_loop_horizon <= CHUNK_SHAPE[0]):
             raise ValueError(f"open_loop_horizon must be between 1 and {CHUNK_SHAPE[0]}")
@@ -225,8 +229,12 @@ def _run_rollout(env: PegInHoleEnv, renderer: mujoco.Renderer, policy: Policy,
             if not action.gripper_closed:
                 reason = "release_requested"
                 break
-            delta = np.clip(action.joint_delta_rad, -config.max_joint_speed_rad_s / config.frequency_hz,
-                            config.max_joint_speed_rad_s / config.frequency_hz)
+            limit = config.max_joint_speed_rad_s / config.frequency_hz
+            if config.speed_limit_mode == "scale":
+                largest = float(np.max(np.abs(action.joint_delta_rad)))
+                delta = action.joint_delta_rad * min(1.0, limit / largest) if largest > 0 else action.joint_delta_rad
+            else:
+                delta = np.clip(action.joint_delta_rad, -limit, limit)
             target = np.clip(joints + delta, bounds[:, 0], bounds[:, 1])
         executed_delta = target - joints
         executed_velocity = executed_delta / 0.2

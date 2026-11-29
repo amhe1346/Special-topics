@@ -1,0 +1,2 @@
+# Optional encoder for saved MuJoCo trajectory videos.
+imageio-ffmpeg>=0.5,<1
