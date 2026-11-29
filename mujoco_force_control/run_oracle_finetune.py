@@ -24,6 +24,10 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument(
+        "--save-interval", type=int, default=50,
+        help="steps between intermediate checkpoints; the final step is always saved (default: 50)",
+    )
+    parser.add_argument(
         "--diagnostic-interval-s", type=int, default=0,
         help="print Python thread stacks periodically while preflight runs (0 disables)",
     )
@@ -37,6 +41,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.batch_size < 1 or args.steps < 1:
         parser.error("--batch-size and --steps must be positive")
+    if args.save_interval < 1:
+        parser.error("--save-interval must be positive")
     if args.diagnostic_interval_s < 0:
         parser.error("--diagnostic-interval-s must be non-negative")
     if args.train and not args.terms_reviewed:
@@ -76,7 +82,7 @@ def main() -> None:
         num_workers=0,
         num_train_steps=args.steps,
         wandb_enabled=False,
-        save_interval=50,
+        save_interval=args.save_interval,
         exp_name=args.exp_name or "preflight",
         checkpoint_base_dir=str(args.checkpoint_base_dir or ROOT / "checkpoints"),
     )

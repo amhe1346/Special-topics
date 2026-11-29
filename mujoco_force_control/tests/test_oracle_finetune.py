@@ -33,6 +33,12 @@ def test_invalid_experiment_name_is_rejected():
     assert "--exp-name must be a single directory name" in result.stderr
 
 
+def test_invalid_save_interval_is_rejected():
+    result = run_cli("--save-interval", "0")
+    assert result.returncode != 0
+    assert "--save-interval must be positive" in result.stderr
+
+
 def test_invalid_diagnostic_interval_is_rejected():
     result = run_cli("--diagnostic-interval-s", "-1")
     assert result.returncode != 0
