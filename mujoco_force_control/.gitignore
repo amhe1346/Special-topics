@@ -4,3 +4,9 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 *.py[cod]
+
+# Large or private run artifacts. Reports and summaries stay tracked; trajectories can be re-copied from Alpine.
+results/**/trajectory-*.npz
+results/teacher-comparison-*/*/*.npz
+results/*.mp4
+results/norm_stats/

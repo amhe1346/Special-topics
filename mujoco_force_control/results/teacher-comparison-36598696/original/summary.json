@@ -1,0 +1,48 @@
+{
+  "config": "pi05_droid",
+  "checkpoint": "gs://openpi-assets/checkpoints/pi05_droid",
+  "splits": {
+    "train": {
+      "frames": 1361,
+      "joint_mae": 0.10544826220014436,
+      "zero_prediction_joint_mae": 0.002995789749547839,
+      "teacher_max_joint_speed_median": 0.010589431039988995,
+      "predicted_max_joint_speed_median": 0.16030923523300888,
+      "speed_ratio_median": 31.3116897568764,
+      "fraction_steps_above_evaluator_cap": 0.9334313005143277,
+      "chunk_direction_cosine_median": -0.30238622435863727,
+      "first_step_direction_cosine_median": -0.5778335264258714,
+      "gripper_prediction_mean": 0.9395748672268145,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.006514817536125398
+    },
+    "validation": {
+      "frames": 340,
+      "joint_mae": 0.10329059603266359,
+      "zero_prediction_joint_mae": 0.003007733030244708,
+      "teacher_max_joint_speed_median": 0.010583161376416683,
+      "predicted_max_joint_speed_median": 0.15483487653690575,
+      "speed_ratio_median": 31.71388301794549,
+      "fraction_steps_above_evaluator_cap": 0.9335294117647058,
+      "chunk_direction_cosine_median": -0.3091478945958151,
+      "first_step_direction_cosine_median": -0.6697566522195764,
+      "gripper_prediction_mean": 0.9301523219224971,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.01588235294117647
+    },
+    "test": {
+      "frames": 345,
+      "joint_mae": 0.10118107700500187,
+      "zero_prediction_joint_mae": 0.0029476643539965153,
+      "teacher_max_joint_speed_median": 0.010585184209048748,
+      "predicted_max_joint_speed_median": 0.1597545173214674,
+      "speed_ratio_median": 32.85520134754616,
+      "fraction_steps_above_evaluator_cap": 0.9279227053140097,
+      "chunk_direction_cosine_median": -0.13002384510075893,
+      "first_step_direction_cosine_median": -0.569794259407932,
+      "gripper_prediction_mean": 0.938804820893039,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.00676328502415459
+    }
+  }
+}
