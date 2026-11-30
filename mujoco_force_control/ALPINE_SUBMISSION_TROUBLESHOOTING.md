@@ -58,11 +58,20 @@ finished jobs. The command is `sacct`, not `acct`.
 | `CHECKPOINT_DIR` set but the log shows the old `oracle-smoke-…/99` checkpoint | The Alpine copy of the script predates the `CHECKPOINT_DIR` override (hardcoded checkpoint line) | Make line `checkpoint="${CHECKPOINT_DIR:-…/99}"` in `alpine_checkpoint_inference.slurm` and `alpine_matched_validation.slurm` (copy from the workspace or use `sed`), then resubmit |
 | `ModuleNotFoundError: No module named 'integrations.residual_adapter'` (or `residual_experiments`, `residual_reward`, `sensors.residual_wrench`) | The Alpine project is missing source files the evaluator imports | Copy the missing files from the workspace to the same paths on Alpine and check `sha256sum` against the workspace |
 | `websockets.exceptions.ConnectionClosedError: sent 1011 (internal error) keepalive ping timeout` in the client traceback, at the first inference | The server blocks its event loop while JAX compiles on the first request, so it can't answer client keepalive pings and the client closes the connection | Use the fixed `run_pi05_preview.py` (the `connect(...)` call sets `ping_interval=None, ping_timeout=None`), copy it to Alpine and verify its hash. The `recv` wait is bounded by `response_timeout` instead |
+| `<name> server did not start within 10 minutes; see …/<name>-server.log` and the server log is 0 bytes | The server printed nothing for 10 minutes (300 × 2 s readiness loop). Seen once on node `c3gpu-a9-u31-1`, with a slow `squashfuse_ll mount` message in the log | Check `sacct -j <jobid> --format=JobID,NodeList,AllocTRES%70`, then resubmit with `--exclude=<node>`. If a different node also stalls, the model load is stuck (slow cache or storage). Raise the wait in the script |
+| `INFO: Terminating squashfuse_ll after timeout` / `squashfuse_ll mount took an unexpectedly long time` in the log, followed by `<name> server did not start within 10 minutes` | Slow container (SIF) mount on the node. It is intermittent: seen on `c3gpu-a9-u31-1` and once on `c3gpu-a9-u35-1`, which worked on other runs | Resubmit, optionally with `--exclude=<node>`. Compare `AllocTRES` and `NodeList` of failed and good runs |
+| `Error 12: You are requesting N MiB of RAM, which exceeds the maximum allowed of 80640 MiB of RAM for 1 GPU(s)` | `sbatch --mem` is above Alpine's per-GPU memory cap. The cap scales with GPU count | Use `--mem=75G` or less for 1 GPU. No job is created |
+| Job ran with fewer resources than the script asks for (for example 1 GPU, 75G, 1 h instead of 2 GPUs, 150G, 2 h) | `sbatch` command-line flags such as `--gres`, `--mem`, `--time` override the `#SBATCH` lines | `sacct -j <jobid> --format=JobID,SubmitLine%250` shows the exact submit line. Pass overrides only on purpose. A 1-hour limit is too short for two server starts and 30 trials |
+| `CANCELLED by <uid>` with `0:0` and 0 seconds elapsed | The job was cancelled before it started. A matching uid is your own `scancel` | Check with `id -u`. Resubmit if it was unintended |
+| `SyntaxError: future feature annotations is not defined` when running `compare_pi05_reports.py` on the login node | The login node's default `python3` is older than 3.7 | `module avail python` then `module load python/<version>`. Or copy the `report.json` files and run the tool elsewhere |
 | `original-server.log` or `fine-tuned-server.log` has only `connection open` lines and `InvalidMessage: did not receive a valid HTTP request` | Harmless. The raw TCP readiness probe in `alpine_matched_validation.slurm` produces the handshake error | Ignore it. Read the client traceback in `slurm-<jobid>.out` for the real error |
 
 Two checks that save time on Alpine:
 
 - **Source files are in sync:** the evaluator needs the files listed by its imports (`integrations/`, `sensors/`, `controllers/`, `envs/`, `collect_scripted_teacher.py`, `run_pi05_preview.py`). A missing one fails the job minutes in, after the server starts. Compare `sha256sum` with the workspace copies.
+- **Check the allocation right after a job starts:** `sacct -j <jobid> --format=JobID,NodeList,AllocTRES%70` shows the GPUs, CPUs, memory and node actually granted. The server log should get content within about 5 minutes. An empty log at 10 minutes means a stalled start.
+- **Watch for the keepalive failure separately:** the first inference compiles the model for a few minutes. A job that gets past it without a `1011 keepalive ping timeout` is confirming the client fix.
+- **A failed validation leaves partial results:** do not compare or cite reports from a `FAILED` or `TIMEOUT` job.
 - **`apptainer` is only on compute nodes:** `apptainer: command not found` on the login node is normal. The evaluation venv's `python` is a symlink into the container, so running it directly on the login node also says "No such file".
 
 If no `.out` file exists anywhere, run the checks by hand from the project directory:
@@ -123,3 +132,20 @@ export EXPERIMENT_NAME=oracle_run2   # new name before resubmitting a run that w
 - Use a new `EXPERIMENT_NAME` for every run.
 - Never copy the `/path/to/your.sif` placeholder. Verify with `test -f "$CONTAINER_IMAGE"`.
 - Check the `.out` file within a minute of the job starting.
+- Use `--start` with two dashes (`squeue -j <jobid> --start`). A single dash makes `squeue` read it as `-s tart`.
+- Set `scontrol update JobId=<jobid> MailType=BEGIN,END,FAIL MailUser=<email>` on pending jobs so you don't have to poll.
+- Don't override `--gres`, `--mem` or `--time` to get a job started sooner without checking the effect. Keep `--mem` within the per-GPU cap, and keep the time long enough for the whole run.
+- Slurm logs go to the submit directory, so use full paths after opening a new login shell. Your exports and `cd` are gone in a new shell.
+- **Check checkpoint-dependent scripts for the stale default.** Several `alpine_*.slurm` files on Alpine had the checkpoint 99 path hardcoded, so `CHECKPOINT_DIR` was ignored. `alpine_sampling_noise.slurm` has no default and fails if `CHECKPOINT_DIR` is unset. For the others, run `grep -n 'checkpoint=' <script>` and confirm the `${CHECKPOINT_DIR:-…}` form before submitting.
+- **Copy a changed script before submitting it.** Several jobs failed on files that existed in the workspace but not on Alpine. Compare `sha256sum` of each script and its imports with the workspace copies.
+
+## 5. Local Codespace runs
+
+The Codespace used for editing is small (2 CPUs, about 7.9 GB of memory, no GPU), and VS Code and its language servers take roughly 4 GB of that, which leaves about 1 GB free.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A data-collection run ends with exit code 143 (`Terminated`) after a few episodes | SIGTERM, most likely from memory pressure. Each collector uses about 680 MB, so two at once, or one plus other work, leave almost nothing free. Not confirmed | Run one collector at a time and avoid heavy commands while it runs. The collectors refuse to reuse an output directory, so delete the unfinished one or pick a new name. The partial manifest is marked `in_progress` or `error`; do not train on it |
+| `ModuleNotFoundError: No module named 'numpy'` (or `torch`, `imageio`) from `python3` | The system Python has no packages; the project's are in `.venv` | Use `.venv/bin/python`. `torch` is not installed locally, and `imageio-ffmpeg` was added by hand for video replay |
+| A command reports a file missing that was created in the same step | Independent tool calls can run in parallel | Create the file first, then run the command |
+| `rsync` prints no files | They were already copied earlier | `find <dir> -type f` shows what is present |

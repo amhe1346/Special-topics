@@ -680,6 +680,55 @@ MUJOCO_GL=egl python3 collect_scripted_teacher.py \
   --output results/stage_c_oracle_v2
 ```
 
+#### Wider and recovery demonstrations (E9, E10)
+
+`collect_scripted_teacher.py` already takes `--lateral-range-mm` and
+`--tilt-range-deg`. The teacher keeps the hand's starting orientation, so it
+succeeds with lateral variation up to at least 8 mm but fails on tilt above
+about 0.1 degrees (four seeds per setting; see Section 3.3 of the paper):
+
+```sh
+MUJOCO_GL=egl python3 collect_scripted_teacher.py --output results/stage_c_e9_lateral5mm \
+  --lateral-range-mm 5 --tilt-range-deg 0.03 \
+  --train-seeds $(seq 1000 1059) --validation-seeds $(seq 1100 1104) --test-seeds $(seq 1200 1204)
+```
+
+`collect_perturbed_teacher.py` makes recovery data. It executes the teacher's
+action plus a lateral hand disturbance (random direction, strength drawn per
+episode between `--step-min-mm` and `--step-max-mm` per tick) during the first
+ticks and stores the **clean** teacher action as the label. Because the
+exporter requires `action == teacher_action`, both hold the clean label; the
+disturbed command is saved as `executed_action`, with `lateral_error_m` and
+`depth_m` per sample for coverage checks. Trials that fail validation are
+listed under `rejected` in the manifest instead of aborting the run. The
+expert servos on the peg's lateral error and waits above the entrance until
+aligned, so it is a different teacher from the base one:
+
+```sh
+MUJOCO_GL=egl python3 collect_perturbed_teacher.py --output results/stage_c_e10_recovery \
+  --train-seeds $(seq 2000 2039) --validation-seeds $(seq 2100 2104) --test-seeds $(seq 2200 2204)
+```
+
+Both take about 30 seconds per episode on a small CPU and about 1 GB of memory
+each; run one at a time on a 2-CPU Codespace. Unit tests:
+`.venv/bin/python -m pytest tests/test_collect_perturbed_teacher.py`.
+
+#### Sampling-noise measurement
+
+`measure_sampling_noise.py` (run with the OpenPI Python, as
+`alpine_sampling_noise.slurm` does) draws `--samples` actions per recorded
+frame and reports the sample-to-sample scatter and the error of the average of
+1, 2, 4, ... samples against the teacher, for the whole chunk and for the
+mean over the first `--horizon` steps the evaluator executes. It does not step
+a simulation or execute an action. On Alpine, `CHECKPOINT_DIR` is required:
+
+```sh
+export CHECKPOINT_DIR="$PRIVATE_WORK_DIR/checkpoints/peg_oracle_pi05_droid/oracle_run1/2999"
+sbatch --export=ALL --account=ucb-general alpine_sampling_noise.slurm
+```
+
+Its math is covered by `tests/test_sampling_noise.py`, which needs no model.
+
 The collector fails closed if any trial does not satisfy the task's success,
 depth, lateral-clearance, tilt and 5 N force-stop criteria. Each compressed
 trial file stores the synchronized camera/state observation, the teacher's

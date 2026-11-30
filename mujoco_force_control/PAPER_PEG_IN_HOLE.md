@@ -1,12 +1,12 @@
 # Fine-Tuning a Vision-Language-Action Model for Simulated Peg-in-Hole Insertion: Baselines, Failure Diagnosis, and Planned Experiments
 
-*Working draft, 11/29/26. Simulation only. Sections marked **[PENDING]** depend on experiments that have been submitted but have not finished. No number in this draft comes from a real robot.*
+*Working draft, 11/30/26. Simulation only. Sections marked **[PENDING]** depend on experiments that have been submitted but have not finished; none is marked at present. Experiments E9 to E12 are prepared or planned and have not been trained or evaluated. No number in this draft comes from a real robot.*
 
 ## Abstract
 
 We study whether a pretrained vision-language-action (VLA) model, π₀.₅-DROID, can be adapted to a precision insertion task in MuJoCo: inserting an 8 mm peg, already grasped by a Franka Panda, into an 8.16 mm hole with a success tolerance of 0.08 mm lateral offset and 0.2° tilt. We build a simulated benchmark with three classical controllers (position, hybrid position/force, and Cartesian impedance), a scripted oracle teacher that produces demonstrations from privileged simulator state, and a matched evaluation protocol that runs the original and fine-tuned models on identical fixtures.
 
-The classical controllers solve the benchmark in most trials (position 8/10, hybrid 10/10, impedance 9/10 on the main evaluation seeds). The original π₀.₅-DROID checkpoint and a first fine-tuned checkpoint (100 steps on 20 demonstrations) both succeed in **0 of 15** matched trials. A series of diagnostics localizes the failure: the peg starts aligned to within 0.1 mm but ends 12 to 15 mm off the hole axis; the fine-tuned model reproduces the *direction* of the teacher's motion (median cosine similarity 0.76 to 0.78 across the train, validation and test frames, against -0.13 to -0.31 for the original) but at roughly 13 times the teacher's speed, with offsets and noise on joints the teacher never moves. The fine-tuning run was very small (200 samples, reaching only about 10% of the peak learning rate), so we interpret the result as underfitting, not as evidence that fine-tuning cannot work. **[PENDING]** A 3,000-step run and a direction-preserving speed limit are in progress; their results will replace the final paragraph of this abstract.
+The classical controllers solve the benchmark in most trials (position 8/10, hybrid 10/10, impedance 9/10 on the main evaluation seeds). The original π₀.₅-DROID checkpoint and a first fine-tuned checkpoint (100 steps on 20 demonstrations) both succeed in **0 of 15** matched trials. A series of diagnostics localizes the failure: the peg starts aligned to within 0.1 mm but ends 12 to 15 mm off the hole axis; the fine-tuned model reproduces the *direction* of the teacher's motion (median cosine similarity 0.76 to 0.78 across the train, validation and test frames, against -0.13 to -0.31 for the original) but at roughly 13 times the teacher's speed, with offsets and noise on joints the teacher never moves. The fine-tuning run was very small (200 samples, reaching only about 10% of the peak learning rate), so we interpret the result as underfitting, not as evidence that fine-tuning cannot work. A longer run (3,000 steps, batch 4) also succeeds in **0 of 15** trials, but its failure mode changes: all 15 trials time out with the peg at the hole entrance, a median 8 mm off the axis, and none drops the peg or reaches the force limit. Its executed joint motion on the three joints the teacher uses matches the teacher's sign and size, with small residual motion on the joints the teacher never moves; the peg is already a median 2.1 mm off the axis on arrival, against 0.08 mm of clearance. We therefore read the remaining failure as a precision problem, not a scale problem. A per-frame comparison with the teacher confirms the scale is now right (speed ratio 1.5 against 13 before, joint error 0.0028 against 0.038) but the direction is only moderately accurate (median cosine 0.82) and the joint error is close to that of predicting zero. A direction-preserving speed-limit run (E6) was planned but not run.
 
 ## 1. Introduction
 
@@ -29,8 +29,9 @@ Our approach has four parts:
 
 - A reproducible, regression-tested peg-in-hole benchmark with classical baselines and explicit success, force, and provenance rules.
 - An end-to-end pipeline from scripted demonstrations to OpenPI fine-tuning to simulated closed-loop evaluation of a VLA.
-- A negative result with a diagnosis: neither the original nor a minimally fine-tuned π₀.₅-DROID inserts the peg; the diagnosis separates grasp loss, speed, action scale, and alignment error.
+- A negative result with a diagnosis: neither the original nor a minimally or longer fine-tuned π₀.₅-DROID inserts the peg; the diagnosis separates grasp loss, speed, action scale, and alignment error.
 - Diagnostic tools that apply to any checkpoint: a per-frame comparison of predicted and teacher actions, and a summary of where trials end relative to the hole.
+- Prepared data and measurement tools for the next experiments: a recovery-demonstration collector with a peg-servoing expert, and a sampling-noise measurement (Section 3.3 and 3.4); neither has produced a result yet.
 
 ### 1.4 Why a negative result is informative here
 
@@ -78,7 +79,7 @@ Three controllers run in the same benchmark: a **position** controller (position
 
 We use the pinned OpenPI revision (`215abfb2…`) and its `pi05_droid_finetune` configuration: full fine-tuning from the `pi05_droid` weights on the converted training split only, with the pretrained DROID normalization statistics reused unchanged. Fine-tuning predicts a 16-step action window (the inference checkpoint uses 15), and the evaluation server returns the first 15. OpenPI's default learning-rate schedule is a cosine decay with a 1,000-step warmup to a peak of 2.5e-5.
 
-Training runs on the CU Boulder Alpine cluster on two 80 GB A100 GPUs. The first run (a pipeline smoke test) used 100 steps at batch size 2, which is 200 samples, about 12% of one pass over the training split, with the learning rate reaching only about 10% of its peak by the end. It produced checkpoint 99, which we call the *fine-tuned model* in Section 4. The operator acknowledged the checkpoint terms through the launcher's required flag before training.
+Training runs on the CU Boulder Alpine cluster on two 80 GB A100 GPUs. The first run (a pipeline smoke test) used 100 steps at batch size 2, which is 200 samples, about 12% of one pass over the training split, with the learning rate reaching only about 10% of its peak by the end. It produced checkpoint 99, which we call the *100-step checkpoint* or *checkpoint 99* in Section 4. The second run (E7, job 36644127, experiment `oracle_run1`) used the same recipe with 3,000 steps at batch size 4 across the two GPUs (12,000 samples, about 7.3 passes over the 1,641 training samples) and the same 20 training demonstrations, took 54 minutes, and kept only its final checkpoint (step 2999), which we call the *3,000-step checkpoint*. Each run used one seed. The operator acknowledged the checkpoint terms through the launcher's required flag before training.
 
 ### 2.6 Evaluation protocol
 
@@ -96,7 +97,7 @@ Every job records the pinned OpenPI revision, hashes of the evaluator, server an
 
 ## 3. Planned Experiments
 
-Status as of 11/29/26. "Submitted" means queued or running on the cluster with no result yet.
+Status as of 11/30/26. "Prepared" means code and, where noted, data exist but nothing has been trained or evaluated; "Planned" means not started.
 
 | # | Experiment | Question | Status |
 |---|---|---|---|
@@ -105,24 +106,54 @@ Status as of 11/29/26. "Submitted" means queued or running on the cluster with n
 | E3 | Fine-tuned checkpoint 99 (100 steps), matched validation | Does minimal fine-tuning help? | Done (4.4) |
 | E4 | Speed-cap run (0.035 rad/s, per-joint clip) | Is speed the main cause of failure? | Done (4.5) |
 | E5 | Per-frame comparison with the teacher | Does the model reproduce the teacher's actions? | Done (4.6) |
-| E6 | Speed-scale run (0.035 rad/s, direction-preserving) | Does the failure disappear when direction is preserved? | Submitted **[PENDING]** |
-| E7 | Longer fine-tuning: 3,000 steps, batch 4 | Does more training remove the oversized, noisy actions? | Submitted **[PENDING]** |
-| E8 | Re-run E5 and the matched validation on the E7 checkpoint | Does a longer-trained model insert the peg? | Planned, after E7 |
-| E9 | Varied demonstrations (wider lateral and tilt ranges, more demos) | Does broader data improve robustness and precision? | Planned, conditional on E8 |
-| E10 | Recovery data from perturbed states (DART/DAgger style) | Does corrective data teach the model to return to the line? | Planned, conditional on E9 |
+| E6 | Speed-scale run (0.035 rad/s, direction-preserving) | Does the failure disappear when direction is preserved? | Not run. Two attempts failed for infrastructure reasons, and we chose not to resubmit it because the 3,000-step model (E7) already moves at about the teacher's speed |
+| E7 | Longer fine-tuning: 3,000 steps, batch 4 | Does more training remove the oversized, noisy actions? | Trained; checkpoint passes the inference test (4.7) |
+| E8 | Re-run E5 and the matched validation on the E7 checkpoint | Does a longer-trained model insert the peg? | Done: 0/15, 15 timeouts; scale fixed (speed ratio 1.5, joint error 0.0028), direction cosine 0.82 (4.7) |
+| E9 | Varied demonstrations (wider lateral and tilt ranges, more demos) | Does broader data improve robustness and precision? | Data prepared for lateral variation only (±5 mm, Section 3.3); not trained |
+| E10 | Recovery data from perturbed states (DART/DAgger style) | Does corrective data teach the model to return to the line? | Collector built and tested; data prepared (Section 3.3); not trained |
 | E11 | Final evaluation on the held-out test split | Report the selected model's result. | Planned |
-| E12 | Stage D: learned residual force correction on top of the policy | Can force feedback help the VLA insert? | Optional, not started |
+| E12 | Stage D: learned residual force correction on top of the policy | Can force feedback help the VLA insert? | Optional, not started. A force probe on the E8 trials (4.7) found contact force carries no hole-direction information at 2 to 10 mm offset, so the case for it rests on the final capture stage |
 
 ### 3.1 Hypotheses and decision rules
 
 - **H1 (E7, E8).** The 100-step run underfit. If true, the longer run reduces the median joint error toward the teacher's scale (0.003 against 0.038 now), brings the speed ratio from about 13 toward 1, and removes the offsets on joints 5 and 7. Lateral error at the hole entrance should move from about 14 mm toward the teacher's 0.03 mm.
-- **H2 (E6).** If direction accuracy and not speed is what matters, the scale mode should reduce lateral drift relative to per-joint clipping. By arithmetic it should bring joints 4 and 6 near the teacher's values, but the spurious motion on joints 5 and 7 would remain.
+- **H2 (E6).** If direction accuracy and not speed is what matters, the scale mode should reduce lateral drift relative to per-joint clipping. By arithmetic it should bring joints 4 and 6 near the teacher's values, but the spurious motion on joints 5 and 7 would remain. This hypothesis was not tested; see E6 in Section 3.
 - **H3 (E9, E10).** If H1 holds but precision is still short of 0.08 mm, the remaining error comes from demonstrations that never show recovery. Varied and perturbed demonstrations should reduce it.
 - **Decision rule.** If E8 shows the offsets are gone, proceed to E9. If large offsets remain on joints that the teacher does not move, change the data scale first (for example a faster teacher) before collecting more of the same data. We will change one factor at a time.
 
 ### 3.2 Success criteria
 
 We report the matched validation success rate (successes of 15 trials per model), outcome counts, lateral error and tilt at the entrance, peak force and inference timing. With 15 trials per model, only large differences are meaningful, and we will not claim an improvement from a one-trial difference. A model that reaches the hole but fails on alignment counts as a partial improvement in the diagnosis but not as a success.
+
+### 3.3 Preparation of E9 and E10 data (feasibility results)
+
+Both experiments need a teacher that still succeeds on the new data, so we tested the scripted teacher first (four seeds per setting; the teacher's own success criteria; 12 s limit). These are small samples that show feasibility, not rates.
+
+| Fixture variation (lateral, tilt) | Teacher successes |
+|---|---:|
+| ±0.05 mm, ±0.03° (current data) | 4/4 |
+| ±1, ±2, ±4 and ±8 mm, ±0.03° | 4/4 at each |
+| ±0.05 mm, ±0.1° | 4/4 |
+| ±0.5 mm, ±0.3° | 2/4 |
+| ±2 mm, ±1° | 1/4 |
+| ±4 mm, ±2° and ±8 mm, ±4° | 0/4 at each |
+
+The teacher keeps the hand's starting orientation and never aligns to a tilted fixture, which is consistent with tilt, not lateral offset, being what it cannot handle; the tilt-only settings above 0.1° were not run, so this is an inference. **E9** therefore varies only the lateral offset (±5 mm, 60 training, 5 validation and 5 test demonstrations, tilt unchanged at ±0.03°); this isolates the factor that matches the observed failure (the peg arrives a median 2.1 mm off the axis) and keeps to the one-factor-at-a-time rule of Section 3.1. The fixture, and not the peg, is displaced, so the model must locate the hole from the images instead of replaying one trajectory.
+
+**E10** needs states off the demonstrated path with corrective labels. The collector (`collect_perturbed_teacher.py`) executes the teacher's action plus a lateral hand disturbance for the first 22 control ticks (about 1.5 s) and stores the clean teacher action at the state actually reached as the label. Two properties of the teacher mattered:
+
+- The base teacher cannot recover. Its lateral target is fixed at the start, and a disturbance of 0.4 mm per tick made the peg slide 0.15 to 0.2 mm in the grasp. The hand returned to its target within 0.1 mm, but the peg stayed 0.25 mm off the axis, above the 0.08 mm clearance, and the trial ended at the 5 N force limit (2 of 5 trials rejected on this ground, with the peg at most 0.5 mm off axis).
+- A recovery expert has to servo on the peg, so for E10 only we use a subclass that re-aims the hand each tick from the lateral error that the success criterion measures (the axis crossing at the hole entrance), and waits above the entrance until that error is below 0.05 mm. Servoing on the tip alone was not enough: with it the peg was inserted but ended as a dropped peg at the 0.08 mm limit, because the peg was slightly tilted in the grasp.
+
+With this expert, disturbed episodes recovered and succeeded in every run we tried after the final change (5 runs on 3 distinct seeds from the E10 range, so this shows feasibility and not a success rate): a disturbance of 1 mm per tick reached 1.0 to 1.1 mm off axis, 2 mm reached 2.0 to 2.3 mm, and 3 mm reached 3.7 mm. The E10 dataset draws the strength per episode from 0.5 to 3 mm per tick (40 training, 5 validation and 5 test demonstrations). Chunk labels stack the next 15 clean labels, which are taken at later disturbed states, so their later steps are not what the teacher would output from the first state. This is a known approximation of DART-style labeling. The expert differs slightly from the one that produced the original and E9 data, and the label distribution therefore differs too.
+
+
+**Collection status.** Neither dataset is complete. The first E10 run accepted all 11 episodes it wrote (none rejected) before its process was terminated, and the E9 run wrote 5 of its 70 episodes before it was terminated; the Codespace had under 1 GB of free memory and repeated runs ended with SIGTERM after 3 to 11 episodes. These partial outputs are marked unfinished in their manifests and must not be used for training or reported as results. We have not trained on any E9 or E10 data.
+
+### 3.4 Prepared diagnostics and planned work
+
+- **Sampling noise (not run).** The per-frame comparison (Section 4.7) shows the remaining action error is scatter and not bias, but it used one sample per frame and does not say how much averaging would remove. `measure_sampling_noise.py` draws several samples per frame and reports the scatter and the error of the k-sample average, for the whole chunk and for the mean over the eight actions the evaluator executes. Its calculations are unit-tested on synthetic data; it has not been run on a checkpoint. If averaging removes most of the error, a cheaper change than new data (averaging at inference) becomes worth testing; if the error is mostly systematic, it does not.
+- **Force-triggered retry (not built).** Contact is detectable (the peg is in contact in 98% of post-arrival samples, Section 4.7), so a rule that backs up and re-approaches when the axial force rises while the depth stays near zero is possible. The force probe shows it would carry no information about where the hole is, so it would act as a retry with a fresh sample, not as a correction. Testing it needs the closed-loop evaluation with a policy server.
 
 ## 4. Results
 
@@ -202,11 +233,86 @@ Signs on joints 2, 4 and 6 match the teacher, but the amplitude is 4 to 9 times 
 
 **Likely link.** Oversized motion on joints 4 and 6, and unwanted rotation on joints 5 and 7, would tilt the hand and shift the peg sideways. This matches the 12 to 15 mm lateral error and 6° to 8° tilt measured at the entrance. We state this as a likely connection, not a tested cause.
 
-**Why the speed cap did not help the fine-tuned model.** With 99% of predicted steps above the cap, per-joint clipping saturates almost every joint, which distorts the direction of the motion. This explanation is an inference, and E6 tests it.
+**Why the speed cap did not help the fine-tuned model.** With 99% of predicted steps above the cap, per-joint clipping saturates almost every joint, which distorts the direction of the motion. This explanation is an inference and remains untested, because E6 was not run.
 
-### 4.7 Speed-scale and longer training (E6 to E8) **[PENDING]**
+### 4.7 Longer training (E7, E8)
 
-*Results for E6 (speed-scale, 0.035 rad/s) and E7/E8 (3,000-step checkpoint: per-frame comparison, matched validation, and geometry at the hole entrance) will be added here. Reporting format: the same tables as Sections 4.5 and 4.6, with the 0/15 baselines for comparison.*
+**Matched validation of the 3,000-step checkpoint (E7, E8).** The checkpoint (`oracle_run1`, step 2999) completed 3,000 steps at batch size 4 on 2 GPUs in 53 minutes (job 36644127); the logged loss was about 0.003 at step 1,700. A direct inference test passed (16 finite actions, none executed). The matched validation (job 36656667, same five validation fixtures, three repeats, 0.1 rad/s limit, eight actions per query) gave **0 of 15** successes for both models:
+
+| Model | Successes | Dropped peg | Force limit | Release requested | Timeout | Peak force range (N) |
+|---|---:|---:|---:|---:|---:|---|
+| Original π₀.₅-DROID (re-run) | 0/15 | 8 | 3 | 3 | 1 | 0.60 to 5.82 |
+| Fine-tuned, 3,000 steps | 0/15 | 0 | 0 | 0 | 15 | 0.68 to 2.50 |
+
+The fine-tuned model's failure mode changed. Compared with the 100-step checkpoint (9 dropped peg, 3 force limit, 3 release requested, 0 timeout), it never dropped the peg, never reached the force limit and never requested a release. It held the peg until the 12 s time limit in all 15 trials, with lower peak forces. Per-query latency was about 77 ms for both models.
+
+**Where the fine-tuned trials end.** All 15 trials start with the peg within 0.06 mm of the hole axis. At the 12 s timeout:
+
+| Quantity (15 timeouts) | Minimum | Median | Maximum |
+|---|---:|---:|---:|
+| Depth below the hole entrance (mm) | -0.27 | -0.12 | -0.02 |
+| Lateral error (mm) | 3.63 | 8.05 | 13.19 |
+| Tilt (degrees) | 0.82 | 2.02 | 5.50 |
+| Peg slip in hand (mm) | 0.34 | 4.25 | 7.82 |
+
+A depth of about zero means the peg reached the entrance plane without going in. The timeline from the recorded trajectories (median, with the range over the 15 trials in brackets) shows the trials do not stall:
+
+- The peg reaches the entrance plane at 2.1 s [1.8 to 2.6 s], already 2.1 mm [1.2 to 4.9 mm] off the hole axis. Lateral error passes 1 mm at about 1.0 s, so the offset grows during the descent, not only afterwards.
+- The hand then keeps moving down (a further 8.2 mm [3.2 to 12.2 mm]) and drifts sideways by 4.9 mm [3.5 to 8.4 mm] for the remaining 10 s, while the peg does not go deeper than 0.06 mm. The peg is blocked by the fixture top and slides in the hand (median slip 4.3 mm), and contact force stays low (median force 0.37 N after the first 2 s). The recorded hand never stops: idle time at the end is 0 s in every trial.
+- Median hand speed is 2.5 mm/s [2.0 to 3.0], against the teacher's configured 5 mm/s, and the episode runs 12 s against the teacher's 5.9 s.
+
+For reference, the teacher succeeds in all 30 demonstrations (20 train, 5 validation, 5 test) with 0.03 mm median lateral error, 0.05° median tilt, 20.3 mm depth and 0.66 N median peak force. It moves only joints 2, 4 and 6 (mean absolute action 0.004, 0.008, 0.009 in normalized units) and never joints 1, 3, 5 and 7. Its largest per-step joint action is 0.011 (median 0.0106), below the evaluator cap of 0.033, so none of its steps is clipped. These are the targets for the pending per-frame comparison. A replay of the fine-tuned trial for seed 103, repeat 2 (`results/replay_36656667/finetuned_seed103_r2.mp4`) shows the peg over the fixture at 2.7 s and displaced upward in the gripper by 12 s, consistent with the slip above.
+
+**Executed joint motion.** The trajectories contain the full simulator state, so the executed arm motion can be compared with the teacher's without running the model again (net joint displacement in radians, medians over trials; the fine-tuned model is shown at 5.9 s, the teacher's episode length, and at the 12 s timeout):
+
+| Joint | Teacher (30 demos) | Fine-tuned, at 5.9 s | Fine-tuned, at 12 s | Original, at trial end |
+|---|---:|---:|---:|---:|
+| 2 | -0.012 | -0.012 | -0.029 | 0.085 |
+| 4 | -0.064 | -0.055 | -0.088 | 0.063 |
+| 6 | +0.053 | +0.059 | +0.110 | 0.077 |
+| 1, 3, 5, 7 (each) | 0.000 | 0.002 to 0.006 | 0.004 to 0.014 | 0.021 to 0.099 |
+
+Magnitudes for the original are absolute values and signs are mixed across trials. For the fine-tuned model, the signs on joints 2, 4 and 6 match the teacher's and the displacement at 5.9 s is within about 15% of the teacher's on each of the three joints. Joints 1, 3, 5 and 7, which the teacher never moves, account for a median 12% of the fine-tuned model's total joint motion (range 7% to 24% at 5.9 s), against 0% for the teacher and 46% for the original. The offsets on these joints are 0.002 to 0.006 rad at 5.9 s. As an order-of-magnitude estimate only (we did not compute the arm's kinematics), a few milliradians acting through an arm of roughly half a metre is a few millimetres at the hand, the size of the lateral error at arrival (median 2.1 mm). After 5.9 s the model keeps driving joints 4 and 6 (0.088 and 0.110 rad at 12 s), which matches the hand moving down against the fixture. These are executed displacements after the evaluator's 0.1 rad/s clip and its eight-action open loop, so they do not measure the model's raw output amplitude, and the speed ratio of Section 4.6 cannot be read from them.
+
+**Per-frame comparison with the teacher (E8, job 36657062).** The checkpoint was fed the recorded demonstration frames and its predicted 15-step chunks were compared with the teacher's, as in Section 4.6 (one stochastic sample per frame; the output records the checkpoint as `oracle_run1/2999`). Medians:
+
+| Quantity | 100-step checkpoint (train) | 3,000-step, train | 3,000-step, validation | 3,000-step, test | Reference |
+|---|---:|---:|---:|---:|---|
+| Direction similarity of the chunk | 0.76 | 0.82 | 0.81 | 0.83 | 1.0 |
+| Direction similarity, first step | not recorded | 0.89 | 0.88 | 0.88 | 1.0 |
+| Joint error vs teacher | 0.038 | 0.0028 | 0.0028 | 0.0028 | 0.0030 (predicting zero) |
+| Speed ratio, predicted/teacher | 13 | 1.46 | 1.47 | 1.51 | 1 |
+| Predicted steps above the 0.1 rad/s cap | 99% | 0.015% | 0% | 0.04% | 0% |
+| Gripper command (teacher 1.0) | 0.915 | 1.001 | 1.001 | 1.001 | 1.0 |
+
+The oversized actions are gone: the joint error fell by a factor of about 13 and the speed ratio from 13 to about 1.5, and the clip no longer saturates. The model's median per-chunk peak speed (0.0106) equals the teacher's (0.0106). H1's prediction about scale therefore holds. The joint error, however, is now only about 7% below the error of predicting zero (0.0028 against 0.0030). The model's error is about as large as the teacher's whole action, so the model reproduces the teacher's direction only approximately (median cosine 0.81 to 0.83, about 35 degrees). The three splits agree, but validation and test fixtures are nearly identical to the training ones (Section 5), so this shows no generalization gap and says nothing about broader generalization.
+
+Mean predicted action per joint on the training frames, with the standard deviation of the per-step error (the saved chunks, 1,361 frames):
+
+| Joint | Teacher mean | 3,000-step mean | 100-step mean (Section 4.6) | 3,000-step error std |
+|---|---:|---:|---:|---:|
+| 2 | -0.0038 | -0.0021 | -0.017 | 0.0038 |
+| 4 | -0.0083 | -0.0078 | -0.070 | 0.0052 |
+| 6 | +0.0086 | +0.0090 | +0.084 | 0.0044 |
+| 5 | 0 | -0.0002 | -0.011 | 0.0033 |
+| 7 | 0 | +0.0009 | -0.039 | 0.0037 |
+| 1 | 0 | +0.0002 | not listed | 0.0020 |
+| 3 | 0 | +0.0007 | not listed | 0.0022 |
+
+The constant offsets are gone: the mean on joints 4 and 6 is within 6% of the teacher's, the spurious means on joints 5 and 7 fell from -0.011 and -0.039 to -0.0002 and +0.0009, and the mean error (bias) is under 0.002 on every joint (at most 17% of the squared error on joint 2, and 8% or less on the others). What remains is per-step scatter of 0.002 to 0.005, the same size as the teacher's action on joints 2, 4 and 6 (0.004 to 0.009). Joints the teacher never moves account for 35% of the squared error. On joints 2, 4 and 6 the median component along the teacher's direction is 0.0122 against the teacher's 0.0154, and the median component perpendicular to it is 0.0042. The policy draws one stochastic sample per frame, so this scatter is partly sampling noise; the evaluator executes eight actions per query, which can average part of it, and we have not measured how much. For the original model the same calculation gives a mean error of 0.09 and 0.12 on joints 2 and 4 and 0.07 on joint 7, with a median component along the teacher's direction of -0.038, that is, against it.
+
+Two points limit what this implies for closed-loop behavior. First, these are open-loop frames taken from the teacher's own trajectories. In closed loop the model's small direction errors move the peg off the demonstrated path, and the training data contains no states with more than 0.06 mm of lateral offset, so it has no examples of how to correct the 2 mm offset reached on arrival. Second, with a clearance of 0.08 mm, an action error comparable to the teacher's own action is large for the task, even though the speed is now correct. We state both as likely explanations, not tested ones.
+
+**Does contact force say where the hole is? (probe for Stage D).** We replayed the saved states of the 15 fine-tuned trials (5,204 samples, every 0.075 s from arrival to the timeout) and read the peg-fixture contact force; the reconstructed magnitude matches the recorded one (median ratio 1.00). The peg is in contact in 98% of these samples, with a median axial force of 0.35 N and a median lateral force of only 0.09 N, at a median 4.0 mm tip offset from the hole axis. The lateral force points toward the hole in 88% of samples (median cosine 0.81), but it also opposes the peg's own sliding velocity in 99% of samples (median cosine 0.89), and the peg drifts away from the hole (cosine of offset and velocity 0.90). When the peg is not drifting away (558 samples), the force points toward the hole only 29% of the time (median cosine -0.33). The lateral force magnitude is uncorrelated with the offset size (r = 0.03). We read this as friction against the fixture top, not information about the hole's position. Two limits apply: this is the force on the peg, whereas a hand load cell sees it only through the grasp (the peg slips a median 4.3 mm), and the probe covers the failure regime, where the peg is 2 to 10 mm off the axis on a flat surface. Force may carry information within the hole's capture range, which these trials never reach. The lateral error also accrues during the descent, before any contact (2.1 mm at arrival), so a contact-based correction would act after the fact.
+
+What this does and does not show:
+
+- It does **not** show insertion: there are no successes. The timeouts are not hovering: the peg reaches the entrance plane about 2 mm off the axis, against an 0.08 mm clearance, and is then pushed against the fixture top.
+- H1 is supported for scale and not for precision. The per-frame comparison shows the oversized actions are gone (speed ratio 1.5, joint error 13 times lower), and the executed motion matches the teacher's sign and size. Direction accuracy is only moderate (cosine 0.82) and the joint error is close to that of predicting zero. The few-millimetre lateral error at arrival (median 2.1 mm, against 0.03 mm for the teacher) is a plausible consequence, which is an inference.
+- The lower forces and absence of drops are consistent with smaller, steadier actions, but this is an inference. The per-frame comparison with the teacher (E5) on this checkpoint has not been run.
+- The re-run of the original model gave different outcome counts from Section 4.3 (8 dropped peg, 3 force limit, 3 release requested, 1 timeout against 9, 1, 2, 3), with the same 0/15 success count. This is expected, because the policy is stochastic and its random state is not reset between runs. Counts of non-success outcomes from 15 trials should not be over-interpreted.
+
+**Not done.** The per-frame comparison does not say how much of the sampling scatter averages out over the eight executed actions, and a repeated-sample measurement has not been run. E6 (speed-scale, 0.035 rad/s) was not run: its two Alpine attempts failed before any trial ran (the model server did not start in time, then a source file was missing on the cluster), and we did not resubmit it because the 3,000-step model already moves at about the teacher's speed. H2 therefore stays untested.
 
 ## 5. Limitations
 
@@ -215,9 +321,12 @@ Signs on joints 2, 4 and 6 match the teacher, but the amplitude is 4 to 9 times 
 - **Narrow data.** The demonstrations vary by only ±0.05 mm and ±0.03°, with an identical starting pose, and show no recovery from error. This limits what any model trained on them can learn, and it makes the validation and test fixtures nearly identical to the training ones.
 - **Small samples.** There are 15 trials per model, and the geometry groups hold between one and nine trials. The per-frame comparison uses one stochastic sample per frame.
 - **Stochastic policy.** The policy's random state is not reset between trials, and repeated seeds measure within-server variation only.
-- **Minimal fine-tuning.** The first checkpoint saw 200 samples with the learning rate reaching only about 10% of its peak. Its failure should not be read as a limit of fine-tuning.
+- **Limited fine-tuning.** The first checkpoint saw 200 samples with the learning rate reaching only about 10% of its peak, and its failure should not be read as a limit of fine-tuning. The second saw 3,000 steps at batch size 4 (12,000 samples) on the same 20 demonstrations, with a single run and seed. It also failed, so the result concerns this data and recipe, not fine-tuning in general. Only the final checkpoint was kept, so we cannot say how behavior changed during training.
 - **Synchronous inference.** The simulation pauses during inference, so latency effects are not represented.
 - **Open-loop horizon and clipping.** The evaluator executes eight actions per query and limits joint speed, and both choices affect results. The speed-limit variants are diagnostics, not a tuned controller.
+- **Baselines not re-run here.** The classical baseline numbers come from the recorded results in `results/stage_b_*.jsonl`. In the current Codespace (Python 3.14, MuJoCo 3.14.0) the regression test that runs the hybrid controller on seed 0 ends at the force limit instead of succeeding, and it does so at an earlier commit as well, so the failure is not a recent regression. We have not investigated it or re-run the baselines, and the hybrid 10/10 result should be read as that of the recorded runs.
+- **Feasibility samples.** The teacher sweep in Section 3.3 uses four seeds per setting, and the recovery expert was tried on five runs; these show that data collection is possible, not how often it succeeds. The tilt-only limit (above 0.1°) is inferred from combined settings and was not measured separately.
+- **Force probe scope.** The force analysis (Section 4.7) covers the failure regime of one checkpoint, with the force on the peg and not on a hand sensor. It does not say whether force helps within the hole's capture range.
 - **Force termination.** The 5 N threshold is checked after a physics step and can be overshot, so reported peak forces can exceed it.
 
 ## Appendix A. Provenance of the reported results
@@ -228,10 +337,16 @@ Signs on joints 2, 4 and 6 match the teacher, but the amplitude is 4 to 9 times 
 | Oracle demonstrations | `results/stage_c_oracle_v2/` (manifest and per-trial files) |
 | Matched validation, 0.1 rad/s | `results/matched-validation-36597801/` |
 | Speed cap, 0.035 rad/s | `results/speedcap-validation-36598585/` |
+| Matched validation, 3,000-step checkpoint (E7, E8) | `results/matched-validation-36656667/` (reports only; copied from Alpine job 36656667) |
 | Per-frame teacher comparison | `results/teacher-comparison-36598696/` |
+| Per-frame teacher comparison, 3,000-step checkpoint | Alpine job 36657062, `results/teacher-comparison-36657062/` (`summary.json` files are committed; the per-frame `.npz` chunks used for the per-joint table are kept locally and not committed) |
 | DROID normalization statistics | `results/norm_stats/norm_stats.json` |
 | Geometry summaries | `summarize_trial_geometry.py` run on the reports above |
 | Replay videos | `replay_pi05_video.py`, `render_demo_video.py` |
+| Executed joint motion, force probe | Computed from the saved trajectories of `results/matched-validation-36656667/`, whose `.npz` files stay local and are not committed; the committed `report.json` files hold the trial results only |
+| Replay of one fine-tuned trial | `results/replay_36656667/finetuned_seed103_r2.mp4` |
+| Teacher feasibility sweep, E9/E10 collectors | `collect_scripted_teacher.py` (existing), `collect_perturbed_teacher.py`; the partial outputs `results/stage_c_e9_lateral5mm/` and `results/stage_c_e10_recovery/` are unfinished, uncommitted and unused |
+| Sampling-noise measurement | `measure_sampling_noise.py`, `alpine_sampling_noise.slurm` (not run) |
 
 Pinned OpenPI revision: `215abfb217dbac7d5f1273282331b9b1866c0479`. MuJoCo 3.14.0.
 

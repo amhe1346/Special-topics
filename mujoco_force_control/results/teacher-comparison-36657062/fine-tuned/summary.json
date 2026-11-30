@@ -1,0 +1,48 @@
+{
+  "config": "pi05_droid_finetune",
+  "checkpoint": "/scratch/alpine/amhe1346/pi05-private/checkpoints/peg_oracle_pi05_droid/oracle_run1/2999",
+  "splits": {
+    "train": {
+      "frames": 1361,
+      "joint_mae": 0.0027863592580546106,
+      "zero_prediction_joint_mae": 0.002995789749547839,
+      "teacher_max_joint_speed_median": 0.010589431039988995,
+      "predicted_max_joint_speed_median": 0.010641853728890371,
+      "speed_ratio_median": 1.4590794170377717,
+      "fraction_steps_above_evaluator_cap": 0.00014695077149155033,
+      "chunk_direction_cosine_median": 0.817759084842994,
+      "first_step_direction_cosine_median": 0.8854119608601344,
+      "gripper_prediction_mean": 1.0013589709880826,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.0
+    },
+    "validation": {
+      "frames": 340,
+      "joint_mae": 0.002830003684437248,
+      "zero_prediction_joint_mae": 0.003007733030244708,
+      "teacher_max_joint_speed_median": 0.010583161376416683,
+      "predicted_max_joint_speed_median": 0.010643539319098061,
+      "speed_ratio_median": 1.4689139573742658,
+      "fraction_steps_above_evaluator_cap": 0.0,
+      "chunk_direction_cosine_median": 0.8074529262721473,
+      "first_step_direction_cosine_median": 0.881021045640134,
+      "gripper_prediction_mean": 1.000798879943663,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.0
+    },
+    "test": {
+      "frames": 345,
+      "joint_mae": 0.0028127517424100805,
+      "zero_prediction_joint_mae": 0.0029476643539965153,
+      "teacher_max_joint_speed_median": 0.010585184209048748,
+      "predicted_max_joint_speed_median": 0.010847857609868061,
+      "speed_ratio_median": 1.5117557823008065,
+      "fraction_steps_above_evaluator_cap": 0.0003864734299516908,
+      "chunk_direction_cosine_median": 0.8283673381813819,
+      "first_step_direction_cosine_median": 0.8816310729290564,
+      "gripper_prediction_mean": 1.0009705487255878,
+      "gripper_teacher_mean": 1.0,
+      "fraction_gripper_predicted_open": 0.0
+    }
+  }
+}
