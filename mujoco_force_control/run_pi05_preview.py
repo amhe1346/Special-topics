@@ -36,8 +36,10 @@ class LocalOpenPiPolicy:
         self.response_timeout = response_timeout
         with ExitStack() as stack:
             self.connection = stack.enter_context(
+                # The server blocks its event loop while JAX compiles on the first request, so
+                # client keepalive pings would time out; response_timeout bounds the wait instead.
                 connect(f"ws://127.0.0.1:{port}", compression=None, max_size=None,
-                        open_timeout=5, close_timeout=2)
+                        open_timeout=5, close_timeout=2, ping_interval=None, ping_timeout=None)
             )
             metadata = self.connection.recv(timeout=30)
             if not isinstance(metadata, bytes):
