@@ -713,6 +713,22 @@ Both take about 30 seconds per episode on a small CPU and about 1 GB of memory
 each; run one at a time on a 2-CPU Codespace. Unit tests:
 `.venv/bin/python -m pytest tests/test_collect_perturbed_teacher.py`.
 
+#### Analysis scripts for saved evaluations
+
+These read saved evaluation output and need no GPU or model. The first two need the
+per-trial trajectory `.npz` files that an evaluation writes with
+`--record-trajectories`:
+
+- `analyze_executed_motion.py <report_dir>` decodes joint angles from the saved
+  states and reports net joint displacement per joint, the share of motion on
+  the joints the teacher never moves, and the teacher's own displacement.
+- `probe_force_direction.py <report_dir>` replays the saved states after the peg
+  reaches the hole entrance and tests whether peg-fixture contact force points
+  toward the hole or only opposes the peg's own sliding (friction).
+- `sweep_teacher_feasibility.py --setting LATERAL_MM,TILT_DEG ...` runs the
+  scripted teacher on a few seeds per fixture-variation setting
+  (about 30 s per episode).
+
 #### Sampling-noise measurement
 
 `measure_sampling_noise.py` (run with the OpenPI Python, as

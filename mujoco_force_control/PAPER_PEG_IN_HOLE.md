@@ -343,9 +343,10 @@ What this does and does not show:
 | DROID normalization statistics | `results/norm_stats/norm_stats.json` |
 | Geometry summaries | `summarize_trial_geometry.py` run on the reports above |
 | Replay videos | `replay_pi05_video.py`, `render_demo_video.py` |
-| Executed joint motion, force probe | Computed from the saved trajectories of `results/matched-validation-36656667/`, whose `.npz` files stay local and are not committed; the committed `report.json` files hold the trial results only |
+| Executed joint motion | `analyze_executed_motion.py` on the saved trajectories of `results/matched-validation-36656667/`, whose `.npz` files stay local and are not committed; the committed `report.json` files hold the trial results only |
+| Contact-force probe | `probe_force_direction.py` on the same trajectories |
 | Replay of one fine-tuned trial | `results/replay_36656667/finetuned_seed103_r2.mp4` |
-| Teacher feasibility sweep, E9/E10 collectors | `collect_scripted_teacher.py` (existing), `collect_perturbed_teacher.py`; the partial outputs `results/stage_c_e9_lateral5mm/` and `results/stage_c_e10_recovery/` are unfinished, uncommitted and unused |
+| Teacher feasibility sweep, E9/E10 collectors | `sweep_teacher_feasibility.py`, `collect_scripted_teacher.py` (existing), `collect_perturbed_teacher.py`; the partial outputs `results/stage_c_e9_lateral5mm/` and `results/stage_c_e10_recovery/` are unfinished, uncommitted and unused. The sweep settings in Section 3.3 were run in two batches with an earlier version of the same code; the committed script reproduces one setting exactly |
 | Sampling-noise measurement | `measure_sampling_noise.py`, `alpine_sampling_noise.slurm` (not run) |
 
 Pinned OpenPI revision: `215abfb217dbac7d5f1273282331b9b1866c0479`. MuJoCo 3.14.0.
